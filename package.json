@@ -1,0 +1,14 @@
+{
+  "name": "gta5-robocar-hud",
+  "version": "1.0.0",
+  "description": "GTA 5 RoboCar HUD - DIY 4WD Smart RC Car control system with WebRTC, Socket.io, USB OTG Serial bridge, and Arduino Uno 1-click flasher.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

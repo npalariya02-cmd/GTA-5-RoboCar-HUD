@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RoboCar Bridge — Car Phone HUD</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #06090f;
+      --card: #0e1522;
+      --border: rgba(0, 240, 255, 0.25);
+      --cyan: #00f0ff;
+      --green: #22ff88;
+      --amber: #ffb800;
+      --red: #ff3b5c;
+      --text: #eef4ff;
+      --muted: #8aa2c0;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background: linear-gradient(180deg, #09101c 0%, var(--bg) 100%);
+      color: var(--text);
+      font-family: 'Segoe UI', Roboto, system-ui, sans-serif;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .header-bar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .title-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .brand {
+      font-weight: 800;
+      font-size: 1rem;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+    }
+    .sub-tag {
+      font-family: monospace;
+      font-size: 0.72rem;
+      color: var(--muted);
+    }
+
+    .url-row {
+      display: flex;
+      gap: 8px;
+    }
+    input.server-input {
+      flex: 1;
+      min-width: 0;
+      background: #060a12;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 10px;
+      padding: 11px 12px;
+      color: var(--text);
+      font-family: monospace;
+      font-size: 0.9rem;
+    }
+
+    .action-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px;
+    }
+    button.btn-primary {
+      background: linear-gradient(135deg, #00c6ff 0%, #0072ff 100%);
+      color: #03101e;
+      font-weight: 800;
+      font-size: 0.92rem;
+      letter-spacing: 0.05em;
+      border: none;
+      border-radius: 10px;
+      padding: 14px 16px;
+      cursor: pointer;
+    }
+    button.btn-primary.connected {
+      background: linear-gradient(135deg, #22ff88 0%, #0ea564 100%);
+    }
+    button.btn-horn {
+      background: rgba(255, 184, 0, 0.16);
+      color: var(--amber);
+      border: 1px solid rgba(255, 184, 0, 0.55);
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-weight: 800;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+    button.btn-usb {
+      width: 100%;
+      background: rgba(0, 240, 255, 0.12);
+      color: var(--cyan);
+      border: 1px solid rgba(0, 240, 255, 0.4);
+      border-radius: 10px;
+      padding: 12px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    /* Camera Preview */
+    .preview-card {
+      position: relative;
+      background: #03060b;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      max-height: 320px;
+      width: 100%;
+    }
+    #localVideo {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .preview-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .cam-chip {
+      background: rgba(5, 9, 15, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-family: monospace;
+      font-size: 0.72rem;
+    }
+
+    /* Status Grid */
+    .status-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+    .pill {
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .pill-label {
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+    .pill-val {
+      font-family: monospace;
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .pill-val.ok { color: var(--green); }
+    .pill-val.warn { color: var(--amber); }
+    .pill-val.err { color: var(--red); }
+
+    .log-box {
+      background: #04070c;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-family: monospace;
+      font-size: 0.75rem;
+      line-height: 1.45;
+      color: #9be8c2;
+      height: 130px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="header-bar">
+    <div class="title-row">
+      <div class="brand">ROBOCAR MOBILE BRIDGE HUD</div>
+      <div class="sub-tag">115200 BAUD // WEBRTC</div>
+    </div>
+
+    <div class="url-row">
+      <input
+        id="serverUrlInput"
+        class="server-input"
+        type="url"
+        placeholder="http://192.168.1.100:3000"
+        autocomplete="off"
+      />
+    </div>
+
+    <div class="action-row">
+      <button id="connectBtn" class="btn-primary" type="button">CONNECT &amp; START CAMERA</button>
+      <button id="testHornBtn" class="btn-horn" type="button">TEST HORN</button>
+    </div>
+
+    <button id="connectUsbBtn" class="btn-usb" type="button">🔌 CONNECT USB ARDUINO UNO (115200)</button>
+  </div>
+
+  <div class="preview-card">
+    <video id="localVideo" autoplay playsinline muted></video>
+    <div class="preview-overlay">
+      <div class="cam-chip" id="camStateChip">CAMERA: IDLE</div>
+      <div class="cam-chip" id="distChip">DIST: -- cm</div>
+    </div>
+  </div>
+
+  <div class="status-grid">
+    <div class="pill">
+      <span class="pill-label">SERVER</span>
+      <span class="pill-val err" id="pillServer">OFFLINE</span>
+    </div>
+    <div class="pill">
+      <span class="pill-label">USB ARDUINO (115200)</span>
+      <span class="pill-val warn" id="pillUsb">DISCONNECTED</span>
+    </div>
+    <div class="pill">
+      <span class="pill-label">SPEAKER</span>
+      <span class="pill-val warn" id="pillSpeaker">TAP SCREEN TO UNLOCK</span>
+    </div>
+    <div class="pill">
+      <span class="pill-label">TORCH</span>
+      <span class="pill-val" id="pillTorch">OFF</span>
+    </div>
+    <div class="pill" style="grid-column: span 2;">
+      <span class="pill-label">SERVO ANGLE / LAST CMD</span>
+      <span class="pill-val" id="pillServo">90° // S</span>
+    </div>
+  </div>
+
+  <div class="log-box" id="bridgeLog">RoboCar Mobile Bridge initialized. Tap anywhere to unlock loudspeaker audio.</div>
+
+  <script>
+    (function () {
+      const serverUrlInput = document.getElementById('serverUrlInput');
+      const connectBtn = document.getElementById('connectBtn');
+      const testHornBtn = document.getElementById('testHornBtn');
+      const connectUsbBtn = document.getElementById('connectUsbBtn');
+      const localVideo = document.getElementById('localVideo');
+      const camStateChip = document.getElementById('camStateChip');
+      const distChip = document.getElementById('distChip');
+      const pillServer = document.getElementById('pillServer');
+      const pillUsb = document.getElementById('pillUsb');
+      const pillSpeaker = document.getElementById('pillSpeaker');
+      const pillTorch = document.getElementById('pillTorch');
+      const pillServo = document.getElementById('pillServo');
+      const bridgeLog = document.getElementById('bridgeLog');
+
+      let socket = null;
+      let localStream = null;
+      let pc = null;
+      let servoAngle = 90;
+      let lastCmd = 'S';
+
+      // Auto-fill server URL in browser, remember in localStorage for Capacitor APK
+      const savedUrl = localStorage.getItem('robocar_server_url');
+      if (window.location.protocol.startsWith('http') && window.location.hostname !== 'localhost') {
+        serverUrlInput.value = window.location.origin;
+      } else if (savedUrl) {
+        serverUrlInput.value = savedUrl;
+      } else if (window.location.protocol.startsWith('http')) {
+        serverUrlInput.value = window.location.origin;
+      } else {
+        serverUrlInput.value = 'http://192.168.1.100:3000';
+      }
+
+      function log(msg) {
+        const ts = new Date().toLocaleTimeString();
+        bridgeLog.textContent += `\n[${ts}] ${msg}`;
+        bridgeLog.scrollTop = bridgeLog.scrollHeight;
+      }
+
+      // ---------- Bulletproof Phone Loudspeaker Horn (420Hz + 520Hz Sawtooth -> Lowpass -> Gain 1.0) ----------
+      let audioCtx = null;
+      let hornOsc1 = null;
+      let hornOsc2 = null;
+      let hornGain = null;
+      let hornSafetyTimer = null;
+
+      function ensureAudioUnlocked() {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+        if (!audioCtx) {
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(() => {});
+        }
+        // Play 10ms silent buffer to permanently unlock Android Chrome/WebView audio
+        try {
+          const sampleRate = audioCtx.sampleRate || 44100;
+          const buffer = audioCtx.createBuffer(1, Math.max(1, Math.floor(sampleRate * 0.01)), sampleRate);
+          const src = audioCtx.createBufferSource();
+          src.buffer = buffer;
+          src.connect(audioCtx.destination);
+          src.start(0);
+          pillSpeaker.textContent = 'UNLOCKED & READY';
+          pillSpeaker.className = 'pill-val ok';
+        } catch (err) {
+          log('Audio unlock note: ' + err.message);
+        }
+      }
+
+      // Unlock on very first tap anywhere on screen
+      ['pointerdown', 'touchstart', 'click'].forEach((evt) => {
+        window.addEventListener(evt, ensureAudioUnlocked, { once: true, passive: true });
+      });
+
+      function startHorn() {
+        ensureAudioUnlocked();
+        if (!audioCtx) return;
+        if (hornOsc1) return; // Already sounding
+
+        try {
+          const lowpass = audioCtx.createBiquadFilter();
+          lowpass.type = 'lowpass';
+          lowpass.frequency.setValueAtTime(1850, audioCtx.currentTime);
+
+          hornGain = audioCtx.createGain();
+          hornGain.gain.setValueAtTime(1.0, audioCtx.currentTime);
+
+          hornOsc1 = audioCtx.createOscillator();
+          hornOsc1.type = 'sawtooth';
+          hornOsc1.frequency.setValueAtTime(420, audioCtx.currentTime);
+
+          hornOsc2 = audioCtx.createOscillator();
+          hornOsc2.type = 'sawtooth';
+          hornOsc2.frequency.setValueAtTime(520, audioCtx.currentTime);
+
+          hornOsc1.connect(lowpass);
+          hornOsc2.connect(lowpass);
+          lowpass.connect(hornGain);
+          hornGain.connect(audioCtx.destination);
+
+          hornOsc1.start();
+          hornOsc2.start();
+
+          pillSpeaker.textContent = 'HORN ACTIVE!';
+          pillSpeaker.className = 'pill-val warn';
+
+          // 2.5s auto-shutoff safety timer
+          clearTimeout(hornSafetyTimer);
+          hornSafetyTimer = setTimeout(() => {
+            stopHorn();
+            log('Horn safety auto-shutoff (2.5s) triggered.');
+          }, 2500);
+        } catch (err) {
+          log('Horn error: ' + err.message);
+        }
+      }
+
+      function stopHorn() {
+        clearTimeout(hornSafetyTimer);
+        if (hornOsc1) {
+          try { hornOsc1.stop(); hornOsc1.disconnect(); } catch (_) {}
+          hornOsc1 = null;
+        }
+        if (hornOsc2) {
+          try { hornOsc2.stop(); hornOsc2.disconnect(); } catch (_) {}
+          hornOsc2 = null;
+        }
+        if (hornGain) {
+          try { hornGain.disconnect(); } catch (_) {}
+          hornGain = null;
+        }
+        if (audioCtx) {
+          pillSpeaker.textContent = 'UNLOCKED & READY';
+          pillSpeaker.className = 'pill-val ok';
+        }
+      }
+
+      testHornBtn.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        startHorn();
+      });
+      testHornBtn.addEventListener('pointerup', stopHorn);
+      testHornBtn.addEventListener('pointercancel', stopHorn);
+      testHornBtn.addEventListener('click', () => {
+        // Quick tap fallback (300ms chirp)
+        if (!hornOsc1) {
+          startHorn();
+          setTimeout(stopHorn, 300);
+        }
+      });
+
+      // ---------- Bulletproof Phone LED Torch ----------
+      async function setTorch(enabled) {
+        if (!localStream) {
+          log('Torch skipped: start camera first.');
+          return;
+        }
+        const videoTrack = localStream.getVideoTracks()[0];
+        if (!videoTrack) return;
+
+        try {
+          await videoTrack.applyConstraints({
+            advanced: [{ torch: enabled }]
+          });
+          pillTorch.textContent = enabled ? 'ON' : 'OFF';
+          pillTorch.className = enabled ? 'pill-val ok' : 'pill-val';
+          log(`Torch -> ${enabled ? 'ON' : 'OFF'}`);
+        } catch (err) {
+          pillTorch.textContent = 'UNSUPPORTED';
+          pillTorch.className = 'pill-val err';
+          log('Torch constraint error: ' + err.message);
+        }
+      }
+
+      // ---------- USB OTG Serial Bridge (115200 baud: Capacitor Plugin + Web Serial Fallback) ----------
+      let webSerialPort = null;
+      let webSerialWriter = null;
+      let capacitorUsbConnected = false;
+      let serialBuffer = '';
+
+      function getCapacitorUsbPlugin() {
+        return (
+          (window.Capacitor && window.Capacitor.Plugins && (window.Capacitor.Plugins.UsbSerial || window.Capacitor.Plugins.Serial)) ||
+          window.usbSerial ||
+          null
+        );
+      }
+
+      function handleSerialLine(line) {
+        const clean = line.trim();
+        if (!clean) return;
+        if (clean.startsWith('DIST:')) {
+          const dist = parseInt(clean.slice(5), 10);
+          if (!Number.isNaN(dist)) {
+            distChip.textContent = `DIST: ${dist} cm`;
+            if (socket && socket.connected) {
+              socket.emit('telemetry', { dist });
+            }
+          }
+        }
+      }
+
+      function feedSerialChunk(text) {
+        serialBuffer += text;
+        let nlIdx;
+        while ((nlIdx = serialBuffer.indexOf('\n')) >= 0) {
+          const line = serialBuffer.slice(0, nlIdx);
+          serialBuffer = serialBuffer.slice(nlIdx + 1);
+          handleSerialLine(line);
+        }
+      }
+
+      async function connectUsbSerial() {
+        const capUsb = getCapacitorUsbPlugin();
+        if (capUsb) {
+          try {
+            if (typeof capUsb.openSerial === 'function') {
+              await capUsb.openSerial({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: 0 });
+            } else if (typeof capUsb.connect === 'function') {
+              await capUsb.connect({ baudRate: 115200 });
+            }
+            capacitorUsbConnected = true;
+            pillUsb.textContent = 'CONNECTED (CAPACITOR)';
+            pillUsb.className = 'pill-val ok';
+            log('Capacitor USB Serial opened at 115200 baud.');
+            if (typeof capUsb.addListener === 'function') {
+              capUsb.addListener('dataReceived', (evt) => {
+                if (evt && evt.data) feedSerialChunk(String(evt.data));
+              });
+            }
+            return;
+          } catch (err) {
+            log('Capacitor USB Serial failed: ' + err.message);
+          }
+        }
+
+        if ('serial' in navigator) {
+          try {
+            webSerialPort = await navigator.serial.requestPort();
+            await webSerialPort.open({ baudRate: 115200 });
+            webSerialWriter = webSerialPort.writable.getWriter();
+            pillUsb.textContent = 'CONNECTED (WEB SERIAL)';
+            pillUsb.className = 'pill-val ok';
+            log('Web Serial opened at 115200 baud.');
+
+            const decoder = new TextDecoderStream();
+            webSerialPort.readable.pipeTo(decoder.writable).catch(() => {});
+            const reader = decoder.readable.getReader();
+            (async () => {
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (value) feedSerialChunk(value);
+              }
+            })().catch(() => {});
+          } catch (err) {
+            pillUsb.textContent = 'ERROR';
+            pillUsb.className = 'pill-val err';
+            log('Web Serial error: ' + err.message);
+          }
+        } else {
+          pillUsb.textContent = 'NO USB SERIAL API';
+          pillUsb.className = 'pill-val err';
+          log('Neither Capacitor UsbSerial plugin nor Web Serial API is available in this runtime.');
+        }
+      }
+
+      connectUsbBtn.addEventListener('click', connectUsbSerial);
+
+      async function writeSerialCommand(cmd) {
+        const line = cmd + '\n';
+        const capUsb = getCapacitorUsbPlugin();
+        if (capacitorUsbConnected && capUsb) {
+          try {
+            if (typeof capUsb.writeSerial === 'function') {
+              await capUsb.writeSerial({ data: line });
+            } else if (typeof capUsb.write === 'function') {
+              await capUsb.write({ data: line });
+            }
+          } catch (err) {
+            log('Cap USB write error: ' + err.message);
+          }
+          return;
+        }
+
+        if (webSerialWriter) {
+          try {
+            await webSerialWriter.write(new TextEncoder().encode(line));
+          } catch (err) {
+            log('Serial write error: ' + err.message);
+          }
+        }
+      }
+
+      // ---------- Command Dispatcher ----------
+      function handleIncomingCommand(cmd) {
+        if (typeof cmd !== 'string') return;
+        const clean = cmd.trim();
+        if (!clean) return;
+
+        if (clean === 'HORN_ON') {
+          startHorn();
+          return;
+        }
+        if (clean === 'HORN_OFF') {
+          stopHorn();
+          return;
+        }
+        if (clean === 'TORCH_ON') {
+          setTorch(true);
+          return;
+        }
+        if (clean === 'TORCH_OFF') {
+          setTorch(false);
+          return;
+        }
+
+        if (clean.startsWith('CAM:')) {
+          const parsed = parseInt(clean.slice(4), 10);
+          if (!Number.isNaN(parsed)) servoAngle = parsed;
+        } else {
+          lastCmd = clean;
+        }
+        pillServo.textContent = `${servoAngle}° // ${lastCmd}`;
+
+        // Forward F, B, L, R, S, O, M, SPD:<val>, CAM:<angle> to Arduino Uno
+        writeSerialCommand(clean);
+      }
+
+      // ---------- Dynamic Socket.io Loader & WebRTC Broadcaster ----------
+      function loadSocketIoClient(baseUrl) {
+        return new Promise((resolve, reject) => {
+          if (window.io) return resolve(window.io);
+          const s = document.createElement('script');
+          s.src = baseUrl.replace(/\/+$/, '') + '/socket.io/socket.io.js';
+          s.onload = () => (window.io ? resolve(window.io) : reject(new Error('io missing')));
+          s.onerror = () => {
+            const cdn = document.createElement('script');
+            cdn.src = 'https://cdn.socket.io/4.8.1/socket.io.min.js';
+            cdn.onload = () => (window.io ? resolve(window.io) : reject(new Error('CDN io missing')));
+            cdn.onerror = () => reject(new Error('Failed to load socket.io client'));
+            document.head.appendChild(cdn);
+          };
+          document.head.appendChild(s);
+        });
+      }
+
+      async function startWebRtcBroadcast() {
+        if (!localStream || !socket || !socket.connected) return;
+        if (pc) {
+          pc.close();
+          pc = null;
+        }
+        pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+        });
+        localStream.getTracks().forEach((track) => pc.addTrack(track, localStream));
+
+        pc.onicecandidate = (event) => {
+          if (event.candidate && socket) {
+            socket.emit('ice-candidate', event.candidate);
+          }
+        };
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket.emit('offer', offer);
+        log('Sent WebRTC offer to Laptop HUD.');
+      }
+
+      connectBtn.addEventListener('click', async () => {
+        ensureAudioUnlocked();
+        const serverUrl = serverUrlInput.value.trim().replace(/\/+$/, '');
+        if (!serverUrl) {
+          log('Enter a valid Laptop Server URL.');
+          return;
+        }
+        localStorage.setItem('robocar_server_url', serverUrl);
+
+        // 1. Acquire rear camera + mic
+        if (!localStream) {
+          try {
+            localStream = await navigator.mediaDevices.getUserMedia({
+              video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+              audio: true
+            });
+            localVideo.srcObject = localStream;
+            camStateChip.textContent = 'CAMERA: LIVE';
+            log('Rear camera & microphone stream active.');
+          } catch (err) {
+            camStateChip.textContent = 'CAMERA: DENIED';
+            log('Camera error: ' + err.message);
+          }
+        }
+
+        // 2. Connect Socket.io
+        try {
+          const ioFactory = await loadSocketIoClient(serverUrl);
+          if (socket) socket.disconnect();
+          socket = ioFactory(serverUrl, { transports: ['websocket', 'polling'] });
+
+          socket.on('connect', () => {
+            pillServer.textContent = 'ONLINE';
+            pillServer.className = 'pill-val ok';
+            connectBtn.textContent = 'CONNECTED & STREAMING';
+            connectBtn.classList.add('connected');
+            socket.emit('register', 'car');
+            log('Connected to server: ' + serverUrl);
+            startWebRtcBroadcast();
+          });
+
+          socket.on('disconnect', () => {
+            pillServer.textContent = 'OFFLINE';
+            pillServer.className = 'pill-val err';
+            connectBtn.textContent = 'CONNECT & START CAMERA';
+            connectBtn.classList.remove('connected');
+            log('Disconnected from server.');
+          });
+
+          socket.on('peer-ready', ({ role }) => {
+            if (role === 'laptop') {
+              log('Laptop Driver HUD joined — renegotiating WebRTC...');
+              startWebRtcBroadcast();
+            }
+          });
+
+          socket.on('answer', async (answer) => {
+            if (pc && answer) {
+              try {
+                await pc.setRemoteDescription(new RTCSessionDescription(answer));
+                log('WebRTC link established!');
+              } catch (err) {
+                log('Answer error: ' + err.message);
+              }
+            }
+          });
+
+          socket.on('ice-candidate', async (candidate) => {
+            if (pc && candidate) {
+              try {
+                await pc.addIceCandidate(new RTCIceCandidate(candidate));
+              } catch (_) {}
+            }
+          });
+
+          socket.on('cmd', handleIncomingCommand);
+        } catch (err) {
+          log('Socket connection error: ' + err.message);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

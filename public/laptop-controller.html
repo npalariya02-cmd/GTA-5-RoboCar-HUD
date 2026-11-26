@@ -1,0 +1,1276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>GTA 5 RoboCar HUD — Driver Cockpit</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #05080d;
+      --hud-bg: rgba(9, 14, 22, 0.78);
+      --hud-border: rgba(0, 240, 255, 0.28);
+      --cyan: #00f0ff;
+      --green: #22ff88;
+      --amber: #ffb800;
+      --red: #ff3b5c;
+      --text: #eef4ff;
+      --muted: #8ea4c2;
+      --font-display: 'Chakra Petch', 'Segoe UI', sans-serif;
+      --font-mono: 'JetBrains Mono', monospace;
+      --font-ui: 'Inter', system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-ui);
+    }
+
+    /* Full-screen Live WebRTC Video Layer */
+    .viewport {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 45%, rgba(0, 240, 255, 0.08), transparent 55%),
+        linear-gradient(rgba(0, 240, 255, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 240, 255, 0.03) 1px, transparent 1px),
+        #05080d;
+      background-size: 100% 100%, 48px 48px, 48px 48px, 100% 100%;
+    }
+
+    #remoteVideo {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+    }
+    #remoteVideo.active { opacity: 1; }
+
+    /* Subtle tactical scanlines & reticle */
+    .hud-vignette {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at center, transparent 58%, rgba(2, 5, 10, 0.72) 100%),
+        repeating-linear-gradient(0deg, rgba(255,255,255,0.015) 0px, rgba(255,255,255,0.015) 1px, transparent 1px, transparent 3px);
+    }
+
+    .no-signal-banner {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      pointer-events: none;
+      text-align: center;
+      padding: 20px;
+    }
+    .no-signal-banner.hidden { display: none; }
+    .no-signal-title {
+      font-family: var(--font-display);
+      font-size: clamp(1.2rem, 2.5vw, 1.85rem);
+      letter-spacing: 0.18em;
+      color: var(--cyan);
+      text-shadow: 0 0 18px rgba(0, 240, 255, 0.45);
+    }
+    .no-signal-sub {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--muted);
+      max-width: 480px;
+    }
+
+    /* Center Tactical Crosshair */
+    .reticle {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 44px;
+      height: 44px;
+      z-index: 3;
+      pointer-events: none;
+      opacity: 0.42;
+    }
+    .reticle::before, .reticle::after {
+      content: '';
+      position: absolute;
+      background: var(--cyan);
+    }
+    .reticle::before { left: 50%; top: 8px; bottom: 8px; width: 1.5px; transform: translateX(-50%); }
+    .reticle::after { top: 50%; left: 8px; right: 8px; height: 1.5px; transform: translateY(-50%); }
+    .reticle-ring {
+      position: absolute;
+      inset: 0;
+      border: 1.5px solid rgba(0, 240, 255, 0.55);
+      border-radius: 50%;
+    }
+
+    /* HUD Overlay Container */
+    .hud-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 5;
+      padding: 16px 20px;
+      pointer-events: none;
+    }
+
+    .hud-panel {
+      pointer-events: auto;
+      background: var(--hud-bg);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--hud-border);
+      border-radius: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+
+    /* TOP-LEFT: Connection & Telemetry Cluster */
+    .top-left {
+      position: absolute;
+      top: 16px;
+      left: 20px;
+      width: 280px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 6px;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--red);
+      box-shadow: 0 0 8px var(--red);
+    }
+    .dot.online {
+      background: var(--green);
+      box-shadow: 0 0 10px var(--green);
+    }
+
+    .radar-readout {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .radar-header {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+    .dist-bar-track {
+      width: 100%;
+      height: 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .dist-bar-fill {
+      height: 100%;
+      width: 80%;
+      border-radius: 999px;
+      background: var(--green);
+      box-shadow: 0 0 12px var(--green);
+      transition: width 0.12s ease, background 0.15s ease;
+    }
+
+    .mode-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      font-family: var(--font-display);
+      font-size: 0.85rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      border: 1px solid rgba(0, 240, 255, 0.35);
+      background: rgba(0, 240, 255, 0.1);
+      color: var(--cyan);
+      transition: all 0.15s ease;
+    }
+    .mode-pill.auto {
+      border-color: rgba(255, 184, 0, 0.55);
+      background: rgba(255, 184, 0, 0.16);
+      color: var(--amber);
+    }
+
+    /* TOP-CENTER: Camera Compass / Gimbal Bar */
+    .top-center {
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(440px, calc(100vw - 620px));
+      min-width: 280px;
+      padding: 10px 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .compass-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+      letter-spacing: 0.06em;
+    }
+    .compass-angle-val {
+      color: var(--cyan);
+      font-weight: 700;
+      font-size: 0.85rem;
+    }
+    .compass-track {
+      position: relative;
+      height: 28px;
+      border-radius: 6px;
+      background: rgba(4, 8, 14, 0.85);
+      border: 1px solid rgba(0, 240, 255, 0.25);
+      cursor: ew-resize;
+      overflow: hidden;
+    }
+    .compass-ticks {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      padding: 0 10px 4px;
+      font-family: var(--font-mono);
+      font-size: 0.62rem;
+      color: #6d84a3;
+      pointer-events: none;
+    }
+    .compass-center-mark {
+      position: absolute;
+      left: 50%;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: rgba(255, 184, 0, 0.45);
+      transform: translateX(-50%);
+      pointer-events: none;
+    }
+    .compass-needle {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      width: 6px;
+      border-radius: 3px;
+      background: var(--cyan);
+      box-shadow: 0 0 12px var(--cyan);
+      transform: translateX(-50%);
+      left: 50%;
+      pointer-events: none;
+      transition: left 0.04s linear;
+    }
+
+    /* TOP-RIGHT: Action Bar */
+    .top-right {
+      position: absolute;
+      top: 16px;
+      right: 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      pointer-events: auto;
+    }
+    .hud-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--hud-border);
+      background: var(--hud-bg);
+      backdrop-filter: blur(10px);
+      color: var(--text);
+      font-family: var(--font-display);
+      font-size: 0.82rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .hud-btn:hover {
+      border-color: var(--cyan);
+      box-shadow: 0 0 16px rgba(0, 240, 255, 0.25);
+    }
+    .hud-btn.active {
+      background: rgba(0, 240, 255, 0.2);
+      border-color: var(--cyan);
+      color: var(--cyan);
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.35);
+    }
+    .hud-btn.amber {
+      border-color: rgba(255, 184, 0, 0.45);
+      color: var(--amber);
+    }
+    .hud-btn.amber:hover {
+      background: rgba(255, 184, 0, 0.16);
+      box-shadow: 0 0 16px rgba(255, 184, 0, 0.3);
+    }
+
+    /* BOTTOM-LEFT: GTA-Style Minimap / Radar & Speed Gauge */
+    .bottom-left {
+      position: absolute;
+      bottom: 18px;
+      left: 20px;
+      width: 280px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .minimap-frame {
+      position: relative;
+      width: 100%;
+      height: 150px;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 2px solid rgba(0, 240, 255, 0.35);
+      background: #070d16;
+    }
+    #radarCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .minimap-tag {
+      position: absolute;
+      top: 6px;
+      left: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--cyan);
+      background: rgba(5, 8, 13, 0.75);
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+    .speed-block {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .speed-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-family: var(--font-mono);
+    }
+    .speed-label { font-size: 0.72rem; color: var(--muted); }
+    .speed-val { font-size: 1.05rem; font-weight: 700; color: var(--green); }
+    input[type="range"].throttle-slider {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #22ff88 0%, #ffb800 65%, #ff3b5c 100%);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].throttle-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 3px solid var(--cyan);
+      box-shadow: 0 0 12px var(--cyan);
+    }
+
+    /* BOTTOM-RIGHT: Interactive Keycap HUD */
+    .bottom-right {
+      position: absolute;
+      bottom: 18px;
+      right: 20px;
+      padding: 14px;
+      display: flex;
+      gap: 16px;
+      align-items: flex-end;
+    }
+    .wasd-cluster {
+      display: grid;
+      grid-template-columns: repeat(3, 48px);
+      grid-template-rows: repeat(2, 48px);
+      gap: 6px;
+    }
+    .aux-cluster {
+      display: grid;
+      grid-template-columns: repeat(2, 64px);
+      grid-template-rows: repeat(2, 48px);
+      gap: 6px;
+    }
+    .keycap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(16, 24, 38, 0.9);
+      color: var(--text);
+      cursor: pointer;
+      transition: transform 0.08s ease, box-shadow 0.08s ease, border-color 0.08s ease, background 0.08s ease;
+    }
+    .keycap .k-main {
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-weight: 700;
+      line-height: 1;
+    }
+    .keycap .k-sub {
+      font-family: var(--font-mono);
+      font-size: 0.56rem;
+      color: var(--muted);
+      margin-top: 3px;
+      letter-spacing: 0.04em;
+    }
+    .keycap.pressed {
+      transform: translateY(2px) scale(0.96);
+      border-color: var(--cyan);
+      background: rgba(0, 240, 255, 0.25);
+      box-shadow: 0 0 18px rgba(0, 240, 255, 0.55);
+      color: #ffffff;
+    }
+    .keycap.horn.pressed {
+      border-color: var(--amber);
+      background: rgba(255, 184, 0, 0.3);
+      box-shadow: 0 0 18px rgba(255, 184, 0, 0.65);
+    }
+    .keycap.torch.pressed {
+      border-color: var(--green);
+      background: rgba(34, 255, 136, 0.26);
+      box-shadow: 0 0 18px rgba(34, 255, 136, 0.55);
+    }
+    .key-spacer { pointer-events: none; }
+
+    /* Modal: Flash Arduino Uno */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(3, 6, 11, 0.8);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 640px;
+      background: #0b111c;
+      border: 1px solid rgba(255, 184, 0, 0.45);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.75);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-title {
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      letter-spacing: 0.08em;
+      color: var(--amber);
+    }
+    .close-btn {
+      background: transparent;
+      border: 1px solid rgba(255,255,255,0.2);
+      color: var(--text);
+      border-radius: 6px;
+      padding: 6px 10px;
+      cursor: pointer;
+    }
+    .port-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    select.port-select {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #060a11;
+      color: var(--text);
+      border: 1px solid rgba(0, 240, 255, 0.3);
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+    }
+    .terminal {
+      height: 200px;
+      overflow-y: auto;
+      background: #04070c;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1.5;
+      color: #9be8c2;
+      white-space: pre-wrap;
+    }
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+    }
+
+    @media (max-width: 960px) {
+      .top-center { display: none; }
+      .top-left, .bottom-left { width: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="viewport" id="hudViewport">
+    <video id="remoteVideo" autoplay playsinline></video>
+    <div class="hud-vignette"></div>
+
+    <div class="no-signal-banner" id="noSignalBanner">
+      <div class="no-signal-title">AWAITING ROBOCAR VIDEO LINK</div>
+      <div class="no-signal-sub">Open <code>car-phone.html</code> on the mounted smartphone and tap <strong>CONNECT &amp; START CAMERA</strong>. Controls remain live via Socket.io.</div>
+    </div>
+
+    <div class="reticle"><div class="reticle-ring"></div></div>
+
+    <div class="hud-layer">
+      <!-- TOP-LEFT: Connection & Telemetry Cluster -->
+      <div class="hud-panel top-left">
+        <div class="status-row">
+          <div class="badge"><span class="dot" id="serverDot"></span><span id="serverStatus">SERVER: OFFLINE</span></div>
+          <div class="badge"><span class="dot" id="phoneDot"></span><span id="phoneStatus">CAR: OFFLINE</span></div>
+        </div>
+
+        <div class="radar-readout">
+          <div class="radar-header">
+            <span>FRONT ULTRASONIC</span>
+            <span id="distLabel">DIST: -- cm</span>
+          </div>
+          <div class="dist-bar-track">
+            <div class="dist-bar-fill" id="distBarFill"></div>
+          </div>
+        </div>
+
+        <button class="mode-pill" id="modeToggleBtn" type="button">
+          <span id="modeLabel">MANUAL [M]</span>
+          <span style="font-size:0.7rem;opacity:0.8">CLICK / PRESS O-M</span>
+        </button>
+      </div>
+
+      <!-- TOP-CENTER: SG90 Camera Compass / Gimbal Bar -->
+      <div class="hud-panel top-center">
+        <div class="compass-header">
+          <span>RIGHT 20°</span>
+          <span class="compass-angle-val" id="camAngleText">CAM GIMBAL: 90° (CENTER)</span>
+          <span>LEFT 160°</span>
+        </div>
+        <div class="compass-track" id="compassTrack" title="Drag to pan camera servo (20° - 160°)">
+          <div class="compass-center-mark"></div>
+          <div class="compass-needle" id="compassNeedle"></div>
+          <div class="compass-ticks">
+            <span>20°</span><span>45°</span><span>70°</span><span>90°</span><span>110°</span><span>135°</span><span>160°</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- TOP-RIGHT: Action Bar -->
+      <div class="top-right">
+        <button class="hud-btn" id="micMuteBtn" type="button" title="Toggle incoming car microphone audio">
+          AUDIO: ON
+        </button>
+        <button class="hud-btn" id="freeLookBtn" type="button" title="Toggle GTA 5 Mouse-Look Camera Pan [V]">
+          [V] FREE LOOK
+        </button>
+        <button class="hud-btn amber" id="flashModalBtn" type="button">
+          ⚡ FLASH ARDUINO
+        </button>
+      </div>
+
+      <!-- BOTTOM-LEFT: GTA-Style Minimap / Radar & Speed Gauge -->
+      <div class="hud-panel bottom-left">
+        <div class="minimap-frame">
+          <canvas id="radarCanvas" width="256" height="150"></canvas>
+          <div class="minimap-tag" id="radarTag">RADAR // 90°</div>
+        </div>
+        <div class="speed-block">
+          <div class="speed-top">
+            <span class="speed-label">THROTTLE PWM</span>
+            <span class="speed-val" id="speedValueText">190 / 255</span>
+          </div>
+          <input class="throttle-slider" id="speedSlider" type="range" min="70" max="255" value="190" />
+        </div>
+      </div>
+
+      <!-- BOTTOM-RIGHT: Interactive Keycap HUD -->
+      <div class="hud-panel bottom-right">
+        <div class="wasd-cluster">
+          <div class="key-spacer"></div>
+          <button class="keycap" data-key="W" data-cmd="F" type="button">
+            <span class="k-main">W</span><span class="k-sub">FWD</span>
+          </button>
+          <div class="key-spacer"></div>
+
+          <button class="keycap" data-key="A" data-cmd="L" type="button">
+            <span class="k-main">A</span><span class="k-sub">LEFT</span>
+          </button>
+          <button class="keycap" data-key="S" data-cmd="B" type="button">
+            <span class="k-main">S</span><span class="k-sub">REV</span>
+          </button>
+          <button class="keycap" data-key="D" data-cmd="R" type="button">
+            <span class="k-main">D</span><span class="k-sub">RIGHT</span>
+          </button>
+        </div>
+
+        <div class="aux-cluster">
+          <button class="keycap horn" id="keyE" data-key="E" type="button">
+            <span class="k-main">E</span><span class="k-sub">HORN</span>
+          </button>
+          <button class="keycap torch" id="keyH" data-key="H" type="button">
+            <span class="k-main">H</span><span class="k-sub">TORCH</span>
+          </button>
+          <button class="keycap" id="keyV" data-key="V" type="button">
+            <span class="k-main">V</span><span class="k-sub">LOOK</span>
+          </button>
+          <button class="keycap" id="keyC" data-key="C" type="button">
+            <span class="k-main">C</span><span class="k-sub">90°</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Flash Arduino Uno Modal -->
+  <div class="modal-backdrop" id="flashModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div class="modal-title">⚡ ARDUINO UNO FIRMWARE FLASHER (115200 BAUD)</div>
+        <button class="close-btn" id="closeFlashModal" type="button">ESC / CLOSE</button>
+      </div>
+      <div class="port-row">
+        <select class="port-select" id="portSelect">
+          <option value="">Scanning serial ports...</option>
+        </select>
+        <button class="hud-btn" id="refreshPortsBtn" type="button">REFRESH</button>
+      </div>
+      <div class="terminal" id="flashTerminal">Ready. Select your Arduino Uno COM/USB port and click UPLOAD FIRMWARE.</div>
+      <div class="modal-actions">
+        <button class="hud-btn" id="copyInoBtn" type="button">COPY .INO CODE</button>
+        <button class="hud-btn amber" id="uploadFirmwareBtn" type="button">UPLOAD FIRMWARE</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    (function () {
+      const socket = window.io ? window.io() : null;
+
+      // DOM elements
+      const remoteVideo = document.getElementById('remoteVideo');
+      const noSignalBanner = document.getElementById('noSignalBanner');
+      const serverDot = document.getElementById('serverDot');
+      const serverStatus = document.getElementById('serverStatus');
+      const phoneDot = document.getElementById('phoneDot');
+      const phoneStatus = document.getElementById('phoneStatus');
+      const distLabel = document.getElementById('distLabel');
+      const distBarFill = document.getElementById('distBarFill');
+      const modeToggleBtn = document.getElementById('modeToggleBtn');
+      const modeLabel = document.getElementById('modeLabel');
+      const compassTrack = document.getElementById('compassTrack');
+      const compassNeedle = document.getElementById('compassNeedle');
+      const camAngleText = document.getElementById('camAngleText');
+      const radarTag = document.getElementById('radarTag');
+      const speedSlider = document.getElementById('speedSlider');
+      const speedValueText = document.getElementById('speedValueText');
+      const freeLookBtn = document.getElementById('freeLookBtn');
+      const micMuteBtn = document.getElementById('micMuteBtn');
+      const flashModal = document.getElementById('flashModal');
+      const flashModalBtn = document.getElementById('flashModalBtn');
+      const closeFlashModal = document.getElementById('closeFlashModal');
+      const portSelect = document.getElementById('portSelect');
+      const refreshPortsBtn = document.getElementById('refreshPortsBtn');
+      const uploadFirmwareBtn = document.getElementById('uploadFirmwareBtn');
+      const copyInoBtn = document.getElementById('copyInoBtn');
+      const flashTerminal = document.getElementById('flashTerminal');
+      const radarCanvas = document.getElementById('radarCanvas');
+      const radarCtx = radarCanvas.getContext('2d');
+
+      // State
+      let autoAvoid = false;
+      let torchOn = false;
+      let hornHeld = false;
+      let freeLook = false;
+      let camAngle = 90;
+      let lastCamEmitAt = 0;
+      let lastSpeedEmitAt = 0;
+      let currentDistCm = 140;
+      let activeDriveKeys = new Set();
+      let pc = null;
+      let lastPointerX = null;
+
+      function emitCmd(cmd) {
+        if (socket && socket.connected) {
+          socket.emit('cmd', cmd);
+        }
+      }
+
+      // ---------- WebRTC Receiver ----------
+      function createPeerConnection() {
+        if (pc) {
+          pc.close();
+          pc = null;
+        }
+        pc = new RTCPeerConnection({
+          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+        });
+
+        pc.ontrack = (event) => {
+          if (event.streams && event.streams[0]) {
+            remoteVideo.srcObject = event.streams[0];
+            remoteVideo.classList.add('active');
+            noSignalBanner.classList.add('hidden');
+            remoteVideo.play().catch(() => {});
+          }
+        };
+
+        pc.onicecandidate = (event) => {
+          if (event.candidate && socket) {
+            socket.emit('ice-candidate', event.candidate);
+          }
+        };
+
+        pc.onconnectionstatechange = () => {
+          if (pc && (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed')) {
+            remoteVideo.classList.remove('active');
+            noSignalBanner.classList.remove('hidden');
+          }
+        };
+      }
+
+      if (socket) {
+        socket.on('connect', () => {
+          serverDot.classList.add('online');
+          serverStatus.textContent = 'SERVER: ONLINE';
+          socket.emit('register', 'laptop');
+          emitCmd('SPD:' + speedSlider.value);
+          emitCmd('CAM:' + camAngle);
+        });
+
+        socket.on('disconnect', () => {
+          serverDot.classList.remove('online');
+          serverStatus.textContent = 'SERVER: OFFLINE';
+          phoneDot.classList.remove('online');
+          phoneStatus.textContent = 'CAR: OFFLINE';
+        });
+
+        socket.on('peer-status', ({ carOnline }) => {
+          phoneDot.classList.toggle('online', !!carOnline);
+          phoneStatus.textContent = carOnline ? 'CAR: ONLINE' : 'CAR: OFFLINE';
+          if (!carOnline) {
+            remoteVideo.classList.remove('active');
+            noSignalBanner.classList.remove('hidden');
+          }
+        });
+
+        socket.on('offer', async (offer) => {
+          try {
+            createPeerConnection();
+            await pc.setRemoteDescription(new RTCSessionDescription(offer));
+            const answer = await pc.createAnswer();
+            await pc.setLocalDescription(answer);
+            socket.emit('answer', answer);
+          } catch (err) {
+            console.error('WebRTC offer error:', err);
+          }
+        });
+
+        socket.on('ice-candidate', async (candidate) => {
+          if (pc && candidate) {
+            try {
+              await pc.addIceCandidate(new RTCIceCandidate(candidate));
+            } catch (err) {
+              console.warn('ICE error:', err);
+            }
+          }
+        });
+
+        socket.on('telemetry', (data) => {
+          if (data && typeof data.dist === 'number') {
+            updateDistanceHUD(data.dist);
+          }
+        });
+
+        socket.on('arduino-log', (line) => {
+          appendTerminal(line);
+        });
+      }
+
+      // ---------- Distance Radar HUD ----------
+      function updateDistanceHUD(cm) {
+        currentDistCm = Math.max(0, Math.min(400, Math.round(cm)));
+        distLabel.textContent = `DIST: ${currentDistCm} cm`;
+
+        const pct = Math.max(4, Math.min(100, (currentDistCm / 200) * 100));
+        distBarFill.style.width = pct + '%';
+
+        if (currentDistCm <= 25) {
+          distBarFill.style.background = 'var(--red)';
+          distBarFill.style.boxShadow = '0 0 14px var(--red)';
+          distLabel.style.color = 'var(--red)';
+        } else if (currentDistCm <= 60) {
+          distBarFill.style.background = 'var(--amber)';
+          distBarFill.style.boxShadow = '0 0 12px var(--amber)';
+          distLabel.style.color = 'var(--amber)';
+        } else {
+          distBarFill.style.background = 'var(--green)';
+          distBarFill.style.boxShadow = '0 0 12px var(--green)';
+          distLabel.style.color = 'var(--green)';
+        }
+      }
+
+      // ---------- GTA Minimap / Radar Canvas ----------
+      let sweepPhase = 0;
+      function renderRadar() {
+        const w = radarCanvas.width;
+        const h = radarCanvas.height;
+        radarCtx.clearRect(0, 0, w, h);
+
+        // Tactical grid
+        radarCtx.strokeStyle = 'rgba(0, 240, 255, 0.1)';
+        radarCtx.lineWidth = 1;
+        for (let x = 0; x <= w; x += 32) {
+          radarCtx.beginPath(); radarCtx.moveTo(x, 0); radarCtx.lineTo(x, h); radarCtx.stroke();
+        }
+        for (let y = 0; y <= h; y += 30) {
+          radarCtx.beginPath(); radarCtx.moveTo(0, y); radarCtx.lineTo(w, y); radarCtx.stroke();
+        }
+
+        const cx = w / 2;
+        const cy = h - 22;
+
+        // Range rings
+        [38, 76, 114].forEach((r) => {
+          radarCtx.beginPath();
+          radarCtx.arc(cx, cy, r, Math.PI, 0);
+          radarCtx.strokeStyle = 'rgba(0, 240, 255, 0.22)';
+          radarCtx.stroke();
+        });
+
+        // Camera cone angle (160° left -> -50deg from up; 20° right -> +50deg from up)
+        const lookRad = ((90 - camAngle) * Math.PI) / 180;
+        const coneCenter = -Math.PI / 2 + lookRad;
+        radarCtx.beginPath();
+        radarCtx.moveTo(cx, cy);
+        radarCtx.arc(cx, cy, 118, coneCenter - 0.28, coneCenter + 0.28);
+        radarCtx.closePath();
+        radarCtx.fillStyle = 'rgba(0, 240, 255, 0.14)';
+        radarCtx.fill();
+
+        // Sweep pulse
+        sweepPhase = (sweepPhase + 0.025) % 1;
+        radarCtx.beginPath();
+        radarCtx.arc(cx, cy, sweepPhase * 116, Math.PI, 0);
+        radarCtx.strokeStyle = `rgba(0, 240, 255, ${0.45 * (1 - sweepPhase)})`;
+        radarCtx.stroke();
+
+        // Obstacle blip directly ahead
+        const mappedR = Math.max(16, Math.min(114, (currentDistCm / 200) * 114));
+        const blipColor = currentDistCm <= 25 ? '#ff3b5c' : (currentDistCm <= 60 ? '#ffb800' : '#22ff88');
+        radarCtx.beginPath();
+        radarCtx.arc(cx, cy, mappedR, -Math.PI / 2 - 0.22, -Math.PI / 2 + 0.22);
+        radarCtx.lineWidth = 4;
+        radarCtx.strokeStyle = blipColor;
+        radarCtx.stroke();
+        radarCtx.lineWidth = 1;
+
+        // Rover triangle at origin
+        radarCtx.beginPath();
+        radarCtx.moveTo(cx, cy - 10);
+        radarCtx.lineTo(cx - 8, cy + 7);
+        radarCtx.lineTo(cx + 8, cy + 7);
+        radarCtx.closePath();
+        radarCtx.fillStyle = '#00f0ff';
+        radarCtx.fill();
+
+        requestAnimationFrame(renderRadar);
+      }
+      requestAnimationFrame(renderRadar);
+
+      // ---------- Camera Pan Compass (20° Right to 160° Left) ----------
+      function setCameraAngle(nextAngle, forceEmit = false) {
+        camAngle = Math.max(20, Math.min(160, Math.round(nextAngle)));
+        // 20° Right -> 0%, 90° Center -> 50%, 160° Left -> 100%
+        const pct = ((camAngle - 20) / 140) * 100;
+        compassNeedle.style.left = pct + '%';
+        const tag = camAngle === 90 ? ' (CENTER)' : (camAngle > 90 ? ' (LEFT)' : ' (RIGHT)');
+        camAngleText.textContent = `CAM GIMBAL: ${camAngle}°${tag}`;
+        radarTag.textContent = `RADAR // ${camAngle}°`;
+
+        const now = performance.now();
+        if (forceEmit || now - lastCamEmitAt >= 50) {
+          lastCamEmitAt = now;
+          emitCmd('CAM:' + camAngle);
+        }
+      }
+      setCameraAngle(90, false);
+
+      let draggingCompass = false;
+      function updateCompassFromClientX(clientX) {
+        const rect = compassTrack.getBoundingClientRect();
+        const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        setCameraAngle(20 + ratio * 140);
+      }
+      compassTrack.addEventListener('pointerdown', (e) => {
+        draggingCompass = true;
+        compassTrack.setPointerCapture(e.pointerId);
+        updateCompassFromClientX(e.clientX);
+      });
+      compassTrack.addEventListener('pointermove', (e) => {
+        if (draggingCompass) updateCompassFromClientX(e.clientX);
+      });
+      compassTrack.addEventListener('pointerup', () => { draggingCompass = false; });
+
+      // ---------- Mode Toggle (Manual [M] / Auto-Avoid [O]) ----------
+      function setAutoAvoid(enabled) {
+        autoAvoid = enabled;
+        modeToggleBtn.classList.toggle('auto', autoAvoid);
+        modeLabel.textContent = autoAvoid ? 'AUTO-AVOID [O]' : 'MANUAL [M]';
+        emitCmd(autoAvoid ? 'O' : 'M');
+      }
+      modeToggleBtn.addEventListener('click', () => setAutoAvoid(!autoAvoid));
+
+      // ---------- Speed Slider (70 - 255) ----------
+      speedSlider.addEventListener('input', () => {
+        const val = speedSlider.value;
+        speedValueText.textContent = `${val} / 255`;
+        const now = performance.now();
+        if (now - lastSpeedEmitAt >= 50) {
+          lastSpeedEmitAt = now;
+          emitCmd('SPD:' + val);
+        }
+      });
+      speedSlider.addEventListener('change', () => {
+        emitCmd('SPD:' + speedSlider.value);
+      });
+
+      // ---------- Free Look [V] & Pointer Lock ----------
+      function toggleFreeLook(forceState) {
+        freeLook = typeof forceState === 'boolean' ? forceState : !freeLook;
+        freeLookBtn.classList.toggle('active', freeLook);
+        document.getElementById('keyV').classList.toggle('pressed', freeLook);
+        lastPointerX = null;
+
+        if (freeLook) {
+          if (document.documentElement.requestPointerLock) {
+            try {
+              const p = document.documentElement.requestPointerLock();
+              if (p && p.catch) p.catch(() => {});
+            } catch (_) {}
+          }
+        } else if (document.pointerLockElement && document.exitPointerLock) {
+          document.exitPointerLock();
+        }
+      }
+      freeLookBtn.addEventListener('click', () => toggleFreeLook());
+
+      document.addEventListener('pointerlockchange', () => {
+        if (!document.pointerLockElement && freeLook) {
+          // Keep cursor fallback active if user didn't turn off V, or sync smoothly
+        }
+      });
+
+      window.addEventListener('mousemove', (e) => {
+        if (!freeLook || flashModal.classList.contains('open')) return;
+        let dx = 0;
+        if (document.pointerLockElement) {
+          dx = e.movementX || 0;
+        } else {
+          if (lastPointerX !== null) dx = e.clientX - lastPointerX;
+          lastPointerX = e.clientX;
+        }
+        if (dx !== 0) {
+          // Moving mouse right decreases servo angle toward 20°, moving left increases toward 160°
+          setCameraAngle(camAngle - dx * 0.25);
+        }
+      });
+
+      // ---------- Audio Mute Toggle for incoming Car Mic ----------
+      micMuteBtn.addEventListener('click', () => {
+        remoteVideo.muted = !remoteVideo.muted;
+        micMuteBtn.textContent = remoteVideo.muted ? 'AUDIO: OFF' : 'AUDIO: ON';
+      });
+
+      // ---------- Keycaps & Keyboard Handling ----------
+      function setKeyVisual(keyName, pressed) {
+        const el = document.querySelector(`.keycap[data-key="${keyName}"]`);
+        if (el) el.classList.toggle('pressed', pressed);
+      }
+
+      const keyToDrive = {
+        KeyW: { key: 'W', cmd: 'F' },
+        ArrowUp: { key: 'W', cmd: 'F' },
+        KeyA: { key: 'A', cmd: 'L' },
+        ArrowLeft: { key: 'A', cmd: 'L' },
+        KeyS: { key: 'S', cmd: 'B' },
+        ArrowDown: { key: 'S', cmd: 'B' },
+        KeyD: { key: 'D', cmd: 'R' },
+        ArrowRight: { key: 'D', cmd: 'R' }
+      };
+
+      function triggerHorn(down) {
+        if (down && !hornHeld) {
+          hornHeld = true;
+          setKeyVisual('E', true);
+          emitCmd('HORN_ON'); // Silent on laptop — plays ONLY on phone speaker
+        } else if (!down && hornHeld) {
+          hornHeld = false;
+          setKeyVisual('E', false);
+          emitCmd('HORN_OFF');
+        }
+      }
+
+      function toggleTorch() {
+        torchOn = !torchOn;
+        setKeyVisual('H', torchOn);
+        emitCmd(torchOn ? 'TORCH_ON' : 'TORCH_OFF');
+      }
+
+      window.addEventListener('keydown', (e) => {
+        if (flashModal.classList.contains('open')) {
+          if (e.code === 'Escape') flashModal.classList.remove('open');
+          return;
+        }
+        if (e.repeat) return;
+
+        const drive = keyToDrive[e.code];
+        if (drive) {
+          e.preventDefault();
+          activeDriveKeys.add(e.code);
+          setKeyVisual(drive.key, true);
+          emitCmd(drive.cmd);
+          return;
+        }
+
+        if (e.code === 'KeyE') {
+          e.preventDefault();
+          triggerHorn(true);
+        } else if (e.code === 'KeyH') {
+          e.preventDefault();
+          toggleTorch();
+        } else if (e.code === 'KeyV') {
+          e.preventDefault();
+          toggleFreeLook();
+        } else if (e.code === 'KeyC') {
+          e.preventDefault();
+          setKeyVisual('C', true);
+          setCameraAngle(90, true);
+          setTimeout(() => setKeyVisual('C', false), 150);
+        } else if (e.code === 'KeyO') {
+          e.preventDefault();
+          setAutoAvoid(true);
+        } else if (e.code === 'KeyM') {
+          e.preventDefault();
+          setAutoAvoid(false);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const drive = keyToDrive[e.code];
+        if (drive) {
+          activeDriveKeys.delete(e.code);
+          setKeyVisual(drive.key, false);
+          if (activeDriveKeys.size === 0) {
+            emitCmd('S');
+          } else {
+            // Resume whichever drive key is still held
+            const lastCode = Array.from(activeDriveKeys).pop();
+            const remaining = keyToDrive[lastCode];
+            if (remaining) emitCmd(remaining.cmd);
+          }
+          return;
+        }
+
+        if (e.code === 'KeyE') {
+          triggerHorn(false);
+        }
+      });
+
+      window.addEventListener('blur', () => {
+        activeDriveKeys.clear();
+        ['W', 'A', 'S', 'D'].forEach((k) => setKeyVisual(k, false));
+        emitCmd('S');
+        triggerHorn(false);
+      });
+
+      // Mouse / Touch interaction on visual keycaps
+      document.querySelectorAll('.keycap[data-cmd]').forEach((btn) => {
+        const keyName = btn.dataset.key;
+        const cmd = btn.dataset.cmd;
+        btn.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          btn.setPointerCapture(e.pointerId);
+          setKeyVisual(keyName, true);
+          emitCmd(cmd);
+        });
+        const stopDrive = () => {
+          setKeyVisual(keyName, false);
+          emitCmd('S');
+        };
+        btn.addEventListener('pointerup', stopDrive);
+        btn.addEventListener('pointercancel', stopDrive);
+      });
+
+      const keyE = document.getElementById('keyE');
+      keyE.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        keyE.setPointerCapture(e.pointerId);
+        triggerHorn(true);
+      });
+      keyE.addEventListener('pointerup', () => triggerHorn(false));
+      keyE.addEventListener('pointercancel', () => triggerHorn(false));
+
+      document.getElementById('keyH').addEventListener('click', toggleTorch);
+      document.getElementById('keyV').addEventListener('click', () => toggleFreeLook());
+      document.getElementById('keyC').addEventListener('click', () => {
+        setKeyVisual('C', true);
+        setCameraAngle(90, true);
+        setTimeout(() => setKeyVisual('C', false), 150);
+      });
+
+      // ---------- Flash Arduino Modal ----------
+      function appendTerminal(msg) {
+        flashTerminal.textContent += '\n' + msg;
+        flashTerminal.scrollTop = flashTerminal.scrollHeight;
+      }
+
+      async function loadPorts() {
+        portSelect.innerHTML = '<option value="">Scanning COM / USB ports...</option>';
+        try {
+          const res = await fetch('/api/arduino/ports');
+          const data = await res.json();
+          portSelect.innerHTML = '';
+          if (data.ok && data.ports.length > 0) {
+            data.ports.forEach((p) => {
+              const opt = document.createElement('option');
+              opt.value = p.address;
+              opt.textContent = p.label;
+              portSelect.appendChild(opt);
+            });
+            appendTerminal(`> Found ${data.ports.length} serial port(s).`);
+          } else {
+            const opt = document.createElement('option');
+            opt.value = '';
+            opt.textContent = data.error || 'No Arduino Uno ports detected';
+            portSelect.appendChild(opt);
+            if (data.error) appendTerminal('! ' + data.error);
+          }
+        } catch (err) {
+          portSelect.innerHTML = '<option value="">Unable to reach backend /api/arduino/ports</option>';
+          appendTerminal('! Failed to scan ports: ' + err.message);
+        }
+      }
+
+      flashModalBtn.addEventListener('click', () => {
+        flashModal.classList.add('open');
+        loadPorts();
+      });
+      closeFlashModal.addEventListener('click', () => flashModal.classList.remove('open'));
+      refreshPortsBtn.addEventListener('click', loadPorts);
+
+      uploadFirmwareBtn.addEventListener('click', async () => {
+        const port = portSelect.value;
+        if (!port) {
+          appendTerminal('! Select a valid COM/USB port first.');
+          return;
+        }
+        uploadFirmwareBtn.disabled = true;
+        appendTerminal(`> Starting 1-Click Upload to ${port}...`);
+        try {
+          const res = await fetch('/api/arduino/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ port })
+          });
+          const data = await res.json();
+          if (!data.ok) {
+            appendTerminal('! ' + (data.error || 'Upload failed.'));
+          }
+        } catch (err) {
+          appendTerminal('! Upload request error: ' + err.message);
+        } finally {
+          uploadFirmwareBtn.disabled = false;
+        }
+      });
+
+      copyInoBtn.addEventListener('click', async () => {
+        try {
+          const res = await fetch('/api/arduino/sketch');
+          const data = await res.json();
+          if (data.ok && data.code) {
+            await navigator.clipboard.writeText(data.code);
+            appendTerminal('> Copied robocar_firmware.ino to clipboard!');
+          } else {
+            appendTerminal('! Could not fetch .ino sketch.');
+          }
+        } catch (err) {
+          appendTerminal('! Clipboard error: ' + err.message);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

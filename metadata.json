@@ -1,0 +1,6 @@
+{
+  "name": "GTA 5 RoboCar HUD",
+  "description": "DIY 4WD Smart RC Car control system with a GTA 5 tactical driving HUD, WebRTC live video/audio streaming, mobile USB OTG Arduino bridge, and 1-click Arduino Uno firmware uploader.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
